@@ -1,5 +1,6 @@
 import { useState, useCallback } from 'react'
 import { useNavigate, Link } from 'react-router-dom'
+import { LogIn, UserPlus } from 'lucide-react'
 import { useAuth } from '@/context/AuthContext'
 import { Input, Button, Card } from '@/components/ui'
 import { toast } from 'sonner'
@@ -17,7 +18,7 @@ export function LoginPage() {
     setLoading(true)
     try {
       await login(form.email, form.password)
-      toast.success('Welcome back!')
+      toast.success('Signed in successfully')
       navigate('/dashboard')
     } catch (err) {
       const msg = err?.response?.data?.error || 'Login failed'
@@ -28,12 +29,14 @@ export function LoginPage() {
   }, [form, login, navigate])
 
   return (
-    <div className="flex min-h-[80vh] items-center justify-center px-4">
-      <Card className="w-full max-w-sm p-8">
+    <div className="flex min-h-[calc(100vh-4rem)] items-center justify-center px-4 py-12">
+      <Card className="w-full max-w-md p-8">
         <div className="mb-8 text-center">
-          <div className="mb-2 text-4xl" aria-hidden="true">🗳️</div>
-          <h1 className="text-2xl font-bold text-gray-900 dark:text-gray-100">Welcome back</h1>
-          <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">Sign in to manage your polls</p>
+          <div className="mx-auto mb-4 inline-flex h-12 w-12 items-center justify-center rounded-xl bg-indigo-50 text-indigo-600 dark:bg-indigo-950/60 dark:text-indigo-400">
+            <LogIn className="h-6 w-6" aria-hidden="true" />
+          </div>
+          <h1 className="text-2xl font-bold tracking-tight text-gray-900 dark:text-gray-100">Welcome back</h1>
+          <p className="mt-1.5 text-sm text-gray-500 dark:text-gray-400">Sign in to manage your polls</p>
         </div>
 
         <form onSubmit={handleSubmit} className="space-y-4" noValidate>
@@ -55,7 +58,7 @@ export function LoginPage() {
           <Input
             label="Password"
             type="password"
-            placeholder="••••••••"
+            placeholder="Enter your password"
             value={form.password}
             onChange={(e) => setForm((f) => ({ ...f, password: e.target.value }))}
             required
@@ -91,7 +94,7 @@ export function SignupPage() {
     setLoading(true)
     try {
       await signup(form.email, form.username, form.password)
-      toast.success('Account created! Welcome to LivePoll.')
+      toast.success('Account created')
       navigate('/dashboard')
     } catch (err) {
       const data = err?.response?.data
@@ -106,12 +109,14 @@ export function SignupPage() {
   }, [form, signup, navigate])
 
   return (
-    <div className="flex min-h-[80vh] items-center justify-center px-4">
-      <Card className="w-full max-w-sm p-8">
+    <div className="flex min-h-[calc(100vh-4rem)] items-center justify-center px-4 py-12">
+      <Card className="w-full max-w-md p-8">
         <div className="mb-8 text-center">
-          <div className="mb-2 text-4xl" aria-hidden="true">✨</div>
-          <h1 className="text-2xl font-bold text-gray-900 dark:text-gray-100">Create account</h1>
-          <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">Start creating live polls today</p>
+          <div className="mx-auto mb-4 inline-flex h-12 w-12 items-center justify-center rounded-xl bg-indigo-50 text-indigo-600 dark:bg-indigo-950/60 dark:text-indigo-400">
+            <UserPlus className="h-6 w-6" aria-hidden="true" />
+          </div>
+          <h1 className="text-2xl font-bold tracking-tight text-gray-900 dark:text-gray-100">Create account</h1>
+          <p className="mt-1.5 text-sm text-gray-500 dark:text-gray-400">Start creating live polls today</p>
         </div>
 
         <form onSubmit={handleSubmit} className="space-y-4" noValidate>
@@ -133,7 +138,7 @@ export function SignupPage() {
           <Input
             label="Username"
             type="text"
-            placeholder="cooluser"
+            placeholder="username"
             value={form.username}
             onChange={(e) => setForm((f) => ({ ...f, username: e.target.value }))}
             required

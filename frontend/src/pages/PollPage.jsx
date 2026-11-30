@@ -1,5 +1,14 @@
 import { useEffect, useState, useCallback } from 'react'
 import { useParams, Link } from 'react-router-dom'
+import {
+  AlertTriangle,
+  Check,
+  CheckCircle2,
+  Clock,
+  Download,
+  Eye,
+  SearchX,
+} from 'lucide-react'
 import { getPoll, castVote, downloadPollCSV } from '@/services/polls'
 import { useWebSocket } from '@/hooks/useWebSocket'
 import { useAuth } from '@/context/AuthContext'
@@ -23,7 +32,6 @@ export function PollPage() {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState(null)
 
-  // Track selections (UI state only; server enforces once)
   const [selectedOptions, setSelectedOptions] = useState(() => new Set())
   const [hasVoted, setHasVoted] = useState(false)
   const [submitting, setSubmitting] = useState(false)
@@ -51,7 +59,6 @@ export function PollPage() {
       .finally(() => setLoading(false))
   }, [id])
 
-  // Load poll on mount
   useEffect(() => {
     if (!id) return
     fetchPoll()
@@ -64,7 +71,6 @@ export function PollPage() {
     setSelectedOptions(new Set())
   }, [id, fetchPoll])
 
-  // WebSocket updates
   const handleWS = useCallback((msg) => {
     if (msg.type === 'update') {
       if (!msg.results_hidden && msg.counts) {
@@ -100,7 +106,6 @@ export function PollPage() {
     onMessage: handleWS,
   })
 
-  // Vote submission
   const handleVote = useCallback(async () => {
     if (!poll || !id || selectedOptions.size === 0) return
     setSubmitting(true)
@@ -111,7 +116,7 @@ export function PollPage() {
       setViewersNow(result.viewers_now ?? viewersNow)
       setHasVoted(true)
       localStorage.setItem(VOTED_KEY(id), '1')
-      toast.success('Vote cast! 🎉')
+      toast.success('Vote recorded')
     } catch (err) {
       const status = err?.response?.status
       const msg = err?.response?.data?.error
@@ -122,13 +127,13 @@ export function PollPage() {
         } else {
           setHasVoted(true)
           localStorage.setItem(VOTED_KEY(id), '1')
-          toast.info('You already voted on this poll')
+          toast.info('You have already voted on this poll')
         }
       } else if (status === 410) {
         setPoll((prev) => (prev ? { ...prev, status: 'expired' } : prev))
         toast.error('This poll has expired')
       } else if (status === 429) {
-        toast.error('Too many votes — slow down!')
+        toast.error('Too many votes — please slow down')
       } else {
         toast.error(msg || 'Failed to submit vote')
       }
@@ -152,11 +157,9 @@ export function PollPage() {
     })
   }
 
-  // ---- Render states ----
-
   if (loading) {
     return (
-      <div className="mx-auto max-w-2xl px-4 py-10 space-y-4">
+      <div className="mx-auto max-w-2xl space-y-4 px-4 py-10 sm:px-6">
         <Skeleton className="h-8 w-3/4" />
         {[1, 2, 3].map((i) => (
           <Skeleton key={i} className="h-14" />
@@ -166,17 +169,20 @@ export function PollPage() {
   }
 
   if (error || !poll) {
+    const isNotFound = error === 'Poll not found'
     return (
-      <div className="flex min-h-[60vh] flex-col items-center justify-center gap-4 text-center px-4">
-        <div className="text-5xl" aria-hidden="true">{error === 'Poll not found' ? '🔍' : '⚠️'}</div>
+      <div className="flex min-h-[60vh] flex-col items-center justify-center gap-4 px-4 text-center">
+        <div className="inline-flex h-14 w-14 items-center justify-center rounded-2xl bg-gray-100 text-gray-600 dark:bg-gray-800 dark:text-gray-300">
+          {isNotFound ? <SearchX className="h-7 w-7" aria-hidden="true" /> : <AlertTriangle className="h-7 w-7 text-amber-500" aria-hidden="true" />}
+        </div>
         <h2 className="text-xl font-semibold text-gray-900 dark:text-gray-100">{error || 'Something went wrong'}</h2>
-        <p className="text-gray-500 dark:text-gray-400">
-          {error === 'Poll not found'
+        <p className="max-w-sm text-sm text-gray-500 dark:text-gray-400">
+          {isNotFound
             ? "This poll doesn't exist or has been deleted."
             : 'Check your network connection and try again.'}
         </p>
         <div className="flex gap-3">
-          {error !== 'Poll not found' && (
+          {!isNotFound && (
             <Button variant="secondary" onClick={fetchPoll}>Retry</Button>
           )}
           <Link to="/"><Button>Go home</Button></Link>
@@ -190,20 +196,20 @@ export function PollPage() {
   const isExpired = poll.status === 'expired'
   const isActive = poll.status === 'active'
   const showResults = hasVoted || !poll.hide_results || !isActive || isOwner
-
-  // Find winning option
   const maxCount = Math.max(...Object.values(counts), 0)
 
   return (
-    <div className="mx-auto max-w-2xl px-4 py-10">
+    <div className="mx-auto max-w-2xl space-y-6 px-4 py-10 sm:px-6">
       {/* Header */}
-      <div className="mb-6">
-        <div className="mb-3 flex flex-wrap items-center gap-2">
-          <Badge variant={isActive ? 'success' : isExpired ? 'warning' : 'error'}>
-            {poll.status}
-          </Badge>
-          <Badge variant="default">{poll.type === 'multiple' ? 'Multiple choice' : 'Single choice'}</Badge>
-          <div className="ml-auto flex items-center gap-3">
+      <div>
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <Badge variant={isActive ? 'success' : isExpired ? 'warning' : 'error'}>
+              {poll.status}
+            </Badge>
+            <Badge variant="default">{poll.type === 'multiple' ? 'Multiple choice' : 'Single choice'}</Badge>
+          </div>
+          <div className="flex items-center gap-3">
             <LiveIndicator status={wsStatus} />
             {wsStatus === 'disconnected' && (
               <button
@@ -214,23 +220,27 @@ export function PollPage() {
                 Reconnect
               </button>
             )}
-            <span className="flex items-center gap-1 text-xs text-gray-500 dark:text-gray-400">
-              <span aria-hidden="true">👁</span> {viewersNow} watching
+            <span className="inline-flex items-center gap-1.5 text-xs tabular-nums text-gray-500 dark:text-gray-400">
+              <Eye className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>{viewersNow} watching</span>
             </span>
           </div>
         </div>
 
-        <h1 className="text-2xl font-bold text-gray-900 dark:text-gray-100">{poll.question}</h1>
+        <h1 className="text-2xl font-bold tracking-tight text-gray-900 dark:text-gray-100">{poll.question}</h1>
 
         {poll.expires_at && isActive && (
-          <p className="mt-2 text-sm text-amber-600 dark:text-amber-400">⏰ {timeUntil(poll.expires_at)}</p>
+          <p className="mt-2 inline-flex items-center gap-1.5 text-sm text-amber-600 dark:text-amber-400">
+            <Clock className="h-4 w-4" aria-hidden="true" />
+            <span>{timeUntil(poll.expires_at)}</span>
+          </p>
         )}
-        {isClosed && <p className="mt-2 text-sm text-red-500">This poll has been closed by the creator.</p>}
-        {isExpired && <p className="mt-2 text-sm text-amber-500">This poll has expired.</p>}
+        {isClosed && <p className="mt-2 text-sm text-red-600 dark:text-red-400">This poll has been closed by the creator.</p>}
+        {isExpired && <p className="mt-2 text-sm text-amber-600 dark:text-amber-400">This poll has expired.</p>}
       </div>
 
       {/* Options */}
-      <Card className="mb-6 p-6">
+      <Card className="p-6">
         <div className="space-y-4">
           {poll.options.map((opt) => {
             const count = counts[opt.id] ?? 0
@@ -239,25 +249,25 @@ export function PollPage() {
             const isSelected = selectedOptions.has(opt.id)
 
             return (
-              <div key={opt.id}>
+              <div key={opt.id} className="space-y-2">
                 <button
                   type="button"
                   onClick={() => toggleOption(opt.id)}
                   disabled={hasVoted || !isActive}
-                  className={`mb-2 flex w-full items-center justify-between rounded-lg border-2 px-4 py-3 text-left text-sm font-medium transition-all
+                  className={`flex w-full items-center justify-between gap-3 rounded-lg border-2 px-4 py-3 text-left text-sm font-medium transition-all
                     ${isSelected
-                      ? 'border-indigo-500 bg-indigo-50 text-indigo-700 dark:bg-indigo-900/20 dark:text-indigo-300'
-                      : 'border-gray-200 text-gray-700 hover:border-gray-300 dark:border-gray-700 dark:text-gray-300 dark:hover:border-gray-600'
+                      ? 'border-indigo-500 bg-indigo-50 text-indigo-700 dark:bg-indigo-950/40 dark:text-indigo-300'
+                      : 'border-gray-200 text-gray-800 hover:border-gray-300 dark:border-gray-700 dark:text-gray-200 dark:hover:border-gray-600'
                     }
                     ${hasVoted || !isActive ? 'cursor-default' : 'cursor-pointer'}`}
                   aria-pressed={isSelected}
                 >
                   <span className="flex items-center gap-2">
-                    {isSelected && <span aria-hidden="true">✓</span>}
-                    {opt.text}
+                    {isSelected && <Check className="h-4 w-4 shrink-0" aria-hidden="true" />}
+                    <span>{opt.text}</span>
                   </span>
                   {showResults && (
-                    <span className="text-xs text-gray-500 dark:text-gray-400">
+                    <span className="shrink-0 text-xs tabular-nums text-gray-500 dark:text-gray-400">
                       {count.toLocaleString()} vote{count !== 1 ? 's' : ''}
                     </span>
                   )}
@@ -271,7 +281,6 @@ export function PollPage() {
           })}
         </div>
 
-        {/* Vote button */}
         {isActive && !hasVoted && (
           <div className="mt-6">
             <Button
@@ -281,7 +290,7 @@ export function PollPage() {
               disabled={selectedOptions.size === 0}
               onClick={handleVote}
             >
-              {submitting ? 'Submitting…' : 'Cast Vote'}
+              {submitting ? 'Submitting...' : 'Cast Vote'}
             </Button>
             {poll.hide_results && !hasVoted && (
               <p className="mt-2 text-center text-xs text-gray-400">Results are hidden until you vote</p>
@@ -290,39 +299,42 @@ export function PollPage() {
         )}
 
         {hasVoted && (
-          <div className="mt-4 rounded-lg bg-emerald-50 p-3 text-center text-sm font-medium text-emerald-700 dark:bg-emerald-900/20 dark:text-emerald-400">
-            ✓ You voted on this poll
+          <div className="mt-5 flex items-center justify-center gap-2 rounded-lg bg-emerald-50 p-3 text-sm font-medium text-emerald-700 dark:bg-emerald-900/20 dark:text-emerald-400">
+            <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden="true" />
+            <span>Your vote has been recorded</span>
           </div>
         )}
       </Card>
 
       {/* Stats */}
       {showResults && (
-        <div className="mb-6 flex gap-4 text-center">
-          <Card className="flex-1 p-4">
-            <div className="text-2xl font-bold text-gray-900 dark:text-gray-100">{totalVoteCount}</div>
-            <div className="text-xs text-gray-500 dark:text-gray-400">Total votes</div>
+        <div className="grid grid-cols-3 gap-4 text-center">
+          <Card className="p-4">
+            <div className="text-2xl font-bold tabular-nums text-gray-900 dark:text-gray-100">{totalVoteCount}</div>
+            <div className="mt-0.5 text-xs text-gray-500 dark:text-gray-400">Total votes</div>
           </Card>
-          <Card className="flex-1 p-4">
-            <div className="text-2xl font-bold text-gray-900 dark:text-gray-100">{viewersNow}</div>
-            <div className="text-xs text-gray-500 dark:text-gray-400">Watching now</div>
+          <Card className="p-4">
+            <div className="text-2xl font-bold tabular-nums text-gray-900 dark:text-gray-100">{viewersNow}</div>
+            <div className="mt-0.5 text-xs text-gray-500 dark:text-gray-400">Watching now</div>
           </Card>
-          <Card className="flex-1 p-4">
-            <div className="text-2xl font-bold text-gray-900 dark:text-gray-100">{poll.options.length}</div>
-            <div className="text-xs text-gray-500 dark:text-gray-400">Options</div>
+          <Card className="p-4">
+            <div className="text-2xl font-bold tabular-nums text-gray-900 dark:text-gray-100">{poll.options.length}</div>
+            <div className="mt-0.5 text-xs text-gray-500 dark:text-gray-400">Options</div>
           </Card>
         </div>
       )}
 
       {/* Owner actions */}
       {isOwner && (
-        <div className="mb-6 flex gap-3">
+        <div className="flex justify-end">
           <Button
             variant="secondary"
             size="sm"
+            className="gap-1.5"
             onClick={() => downloadPollCSV(poll.id).catch(() => toast.error('Could not export CSV'))}
           >
-            ⬇ Export CSV
+            <Download className="h-4 w-4" aria-hidden="true" />
+            <span>Export CSV</span>
           </Button>
         </div>
       )}
