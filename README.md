@@ -1,11 +1,12 @@
 # LivePoll — Real-Time Live Polling Web App
 
-A production-quality full-stack live polling application built with **React (Vite, JSX)**, **Go (Gin)**, **MongoDB**, and **Redis** (hashes, Pub/Sub, rate limiting, deduplication, and viewer presence).
+A full-stack live polling web application built with **React (Vite, JSX)**, **Go (Gin)**, **MongoDB**, and **Redis**. Users can create polls, share a link or QR code, and watch audience votes stream in real time with no page refresh.
 
-## Live Deployment
+## Live Links
 
-- **Frontend (Vercel):** https://livepoll-chi.vercel.app
-- **Backend API & WebSocket (Render):** https://livepoll-backend-an5z.onrender.com
+- **GitHub Repository:** https://github.com/a-anishkumar/livepoll
+- **Live Frontend (Vercel):** https://livepoll-chi.vercel.app
+- **Live Backend API & WebSocket (Render):** https://livepoll-backend-an5z.onrender.com
 - **Health Check:** https://livepoll-backend-an5z.onrender.com/health
 
 ---
@@ -23,16 +24,16 @@ flowchart TD
     subgraph Backend["Go + Gin Backend (Horizontally Scalable)"]
         GIN["Gin Router\n(/api/v1/* + /ws/poll/:id)"]
         MW["Middleware\n(CORS, Auth, Body Limit, Secure Headers)"]
-        HANDLERS["Handlers (HTTP Only)"]
+        HANDLERS["Handlers (HTTP Layer)"]
         SERVICES["Services (Business Logic)"]
         REPO["Repository (Mongo + Redis)"]
-        WS_HUB["WebSocket Hub\n(Per-Poll Rooms)"]
+        WS_HUB["WebSocket Hub\n(Per-Poll Rooms + Hide-Results Guard)"]
         REDIS_SUB["Redis Subscriber\n(PSUBSCRIBE poll:*:updates)"]
     end
 
     subgraph Data["Data & Realtime Layer"]
-        MONGO[("MongoDB\nusers, polls, votes\nUnique & TTL Indexes")]
-        REDIS[("Redis\nHINCRBY counts\nPUBLISH / PSUBSCRIBE\nSETNX dedupe + INCR viewers")]
+        MONGO[("MongoDB Atlas\nusers, polls, votes\nUnique & TTL Indexes")]
+        REDIS[("Upstash Redis (TLS)\nHINCRBY counts\nPUBLISH / PSUBSCRIBE\nSETNX dedupe + ZSET presence + Rate limit")]
     end
 
     UI -->|REST HTTPS| GIN
@@ -49,10 +50,24 @@ flowchart TD
 
 ## Tech Stack
 
-- **Frontend:** React 19 (Vite, JavaScript/JSX), Tailwind CSS, React Router, Axios, QRCode (`qrcode.react`), Sonner toasts
-- **Backend:** Go 1.22, Gin, Gorilla WebSocket, `golang-jwt/jwt/v5`, `golang.org/x/crypto/bcrypt`, `slog` JSON logging
+- **Frontend:** React 19 (Vite 8, JavaScript/JSX), Tailwind CSS 3, React Router 7, Axios, Lucide React icons, `qrcode.react`, Sonner toasts
+- **Backend:** Go 1.22+, Gin, Gorilla WebSocket, `golang-jwt/jwt/v5`, `golang.org/x/crypto/bcrypt`, structured JSON logging (`log/slog`)
 - **Database:** MongoDB (`users`, `polls`, `votes` collections with unique & TTL indexes)
-- **Realtime:** Redis (Hashes for fast reads, Pub/Sub for multi-instance WebSocket fanout, `SET NX` for duplicate vote prevention, sliding-window rate limiter, presence counters)
+- **Realtime:** Redis (Hashes for fast reads, Pub/Sub for multi-instance WebSocket fanout, `SET NX` for duplicate-vote prevention, sliding-window IP rate limiter, ZSET heartbeat presence)
+
+---
+
+## Implemented Features
+
+- **Core Flow:** Create poll → Share link or QR code → Audience votes without logging in → Live results via WebSocket (`0` page refreshes).
+- **Authentication & Ownership:** Bcrypt-hashed passwords + HS256 JWT (`httpOnly` cookie + `Authorization: Bearer` fallback). Only authenticated users can create polls, and only the poll owner can close or delete their polls.
+- **Poll Controls:**
+  - Single-choice or multiple-choice selection modes
+  - Optional expiry timestamp (`expires_at`)
+  - Manual close by owner (broadcasts `status: "closed"` in real time to all connected watchers)
+  - Optional **Hide results until voted** (enforced server-side on `GET /polls/:id`, `/export`, and per-client WebSocket fanout)
+  - Owner dashboard with vote totals, quick copy-link, close, delete, and authenticated CSV export
+- **Resilient UI:** Mobile-first responsive layout, dark/light theme toggle, loading skeletons, empty states, toast notifications, offline network banner, exponential-backoff WebSocket reconnection, and accessible labels/focus states.
 
 ---
 
@@ -61,84 +76,115 @@ flowchart TD
 ```text
 .
 ├── backend/
-│   ├── cmd/server/main.go             # App entrypoint, wiring, graceful shutdown
+│   ├── cmd/server/main.go               # Entrypoint, DB/Redis wiring, cold-start rebuild, graceful shutdown
 │   ├── internal/
-│   │   ├── config/config.go           # Environment loading & validation
-│   │   ├── handlers/handlers.go       # HTTP handlers (auth, polls, votes, CSV export)
-│   │   ├── middleware/middleware.go   # JWT auth, logging, recovery, security headers, size limit
-│   │   ├── models/models.go           # Domain models (User, Poll, Vote)
-│   │   ├── realtime/hub.go            # WebSocket hub + Redis Pub/Sub subscriber
+│   │   ├── config/config.go             # Env loading & CORS origin normalization
+│   │   ├── handlers/handlers.go         # HTTP handlers (auth, polls, votes, CSV export)
+│   │   ├── middleware/middleware.go     # JWT auth, optional WS auth, logging, recovery, headers, size limit
+│   │   ├── models/models.go             # User, Poll, PollOption, Vote, PollWithCounts
+│   │   ├── realtime/hub.go              # WebSocket hub, ZSET heartbeat, Redis Pub/Sub subscriber
 │   │   ├── repository/
-│   │   │   ├── mongo.go               # MongoDB client, indexes, CRUD, aggregations
-│   │   │   ├── mongo_extra.go         # Poll listing for cold-start rebuild
-│   │   │   └── redis.go               # Redis hashes, SETNX dedupe, presence, Pub/Sub, rate limit
+│   │   │   ├── mongo.go                 # MongoDB client, unique & TTL indexes, CRUD, aggregations
+│   │   │   ├── mongo_extra.go           # Poll listing for cold-start rebuild
+│   │   │   └── redis.go                 # Hashes, SETNX dedupe, ZSET presence, Pub/Sub, rate limit, TLS URL parser
 │   │   ├── services/
-│   │   │   ├── services.go            # AuthService & PollService
-│   │   │   ├── vote.go                # VoteService & cold-start Redis rebuild
-│   │   │   └── vote_test.go           # Unit tests for VoteService
+│   │   │   ├── services.go              # AuthService & PollService (GetPollForViewer, ClosePoll, DeletePoll)
+│   │   │   ├── vote.go                  # VoteService (rate limit, dedupe + rollback, HINCRBY, publish) & cold-start rebuild
+│   │   │   └── vote_test.go             # Unit tests for VoteService
 │   │   └── validation/
-│   │       ├── validation.go          # Strict server-side input validation
-│   │       └── validation_test.go     # Unit tests for validation rules
+│   │       ├── validation.go            # Server-side input validation (question, 2–10 unique options, expiry, ObjectIDs)
+│   │       └── validation_test.go       # Unit tests for validation rules
 │   ├── .env.example
 │   ├── Dockerfile
-│   └── go.mod
+│   ├── go.mod
+│   └── go.sum
 ├── frontend/
+│   ├── public/favicon.svg               # Custom LivePoll SVG icon
 │   ├── src/
-│   │   ├── components/                # UI primitives, Navbar, ProtectedRoute, SharePanel
-│   │   ├── context/AuthContext.jsx    # JWT auth state
-│   │   ├── hooks/useWebSocket.js      # Reconnecting WebSocket hook with backoff
-│   │   ├── lib/utils.js               # Helpers (percentages, formatting, class merging)
-│   │   ├── pages/                     # Home, Auth, Dashboard, CreatePoll, Poll, 404
-│   │   ├── services/                  # Axios client & API functions
+│   │   ├── components/
+│   │   │   ├── ui/index.jsx             # Button, Input, Card, Badge, Skeleton, LiveIndicator, ProgressBar, ThemeToggle, EmptyState, Spinner
+│   │   │   ├── Navbar.jsx
+│   │   │   ├── ProtectedRoute.jsx
+│   │   │   └── SharePanel.jsx           # Copy link + QR code
+│   │   ├── context/AuthContext.jsx      # JWT session & auth state
+│   │   ├── hooks/useWebSocket.js        # Auto-reconnecting WebSocket hook with backoff & online listener
+│   │   ├── lib/utils.js                 # Class merging, vote totals, percentages, date/time helpers
+│   │   ├── pages/
+│   │   │   ├── HomePage.jsx             # Landing page & 404 page
+│   │   │   ├── AuthPages.jsx            # Login & Signup pages
+│   │   │   ├── DashboardPage.jsx        # Owner dashboard
+│   │   │   ├── CreatePollPage.jsx       # Poll creation form
+│   │   │   └── PollPage.jsx             # Public voting & live results page
+│   │   ├── services/
+│   │   │   ├── api.js                   # Axios client & JWT interceptor
+│   │   │   └── polls.js                 # Auth, poll CRUD, vote, and blob CSV export API calls
 │   │   ├── App.jsx
+│   │   ├── index.css
 │   │   └── main.jsx
 │   ├── .env.example
 │   ├── Dockerfile
-│   ├── nginx.conf
+│   ├── index.html
+│   ├── jsconfig.json
 │   ├── netlify.toml
+│   ├── nginx.conf
+│   ├── package.json
+│   ├── postcss.config.js
+│   ├── tailwind.config.js
 │   ├── vercel.json
-│   └── package.json
+│   └── vite.config.js
 ├── docker-compose.yml
-├── load-test.js                       # k6 concurrent voter & WebSocket watcher test
-├── render.yaml
+├── load-test.js                         # k6 concurrent voter & WebSocket watcher test
+├── render.yaml                          # Render Docker deployment blueprint
 └── README.md
 ```
 
 ---
 
+## API & WebSocket Endpoints
+
+| Method & Path | Auth | Description |
+|---|---|---|
+| `GET /health` | Public | Health check (`{"status":"ok","time":...}`) |
+| `POST /api/v1/auth/signup` | Public | Create user account, sets cookie + returns JWT |
+| `POST /api/v1/auth/login` | Public | Authenticate user, sets cookie + returns JWT |
+| `POST /api/v1/auth/logout` | Public | Clear auth cookie |
+| `GET /api/v1/auth/me` | Required | Fetch current authenticated user |
+| `POST /api/v1/polls` | Required | Create a new poll (validated server-side) |
+| `GET /api/v1/polls/my` | Required | List polls created by current user with live counts |
+| `GET /api/v1/polls/:id` | Optional | Fetch poll & counts (redacted if `hide_results` active and unvoted) |
+| `PATCH /api/v1/polls/:id/close` | Owner | Close poll and broadcast `status: "closed"` over WebSocket |
+| `DELETE /api/v1/polls/:id` | Owner | Delete poll, its votes, and Redis keys; broadcast `"deleted"` |
+| `POST /api/v1/polls/:id/vote` | Public | Cast vote (rate-limited, deduplicated, updates Redis + Mongo + Pub/Sub) |
+| `GET /api/v1/polls/:id/export` | Optional | Download CSV results (`403` while hidden unless owner or voted) |
+| `GET /ws/poll/:id` | Optional | WebSocket stream (`viewers`, `update`, `status`, `deleted`) |
+
+---
+
 ## Key Design Decisions
 
-1. **Why Redis Pub/Sub for Realtime Fanout?**
-   - Each vote triggers `PUBLISH poll:{id}:updates` in Redis.
-   - Every backend instance runs a dedicated Redis subscriber (`PSUBSCRIBE poll:*:updates`) that pushes updates into its local in-memory WebSocket rooms.
-   - Because Redis acts as the broadcast bus, clients connected to **Instance A** immediately receive votes submitted to **Instance B** without sticky sessions or inter-instance RPC.
+1. **Redis Pub/Sub for Multi-Instance Realtime Fanout:**
+   - Every accepted vote, poll close, or deletion publishes an event to `poll:{id}:updates`.
+   - Every backend instance subscribes to `poll:*:updates` (`PSUBSCRIBE`) and pushes messages to its local WebSocket rooms, so viewers on different backend replicas stay in sync without sticky sessions.
 
-2. **How Double Votes Are Prevented (Two-Layer Defense):**
-   - **Fast path (Redis):** `SETNX poll:{id}:voter:{sha256(pollID|IP|UserAgent)} 1 EX <ttl>` rejects repeat voters in O(1) before touching MongoDB.
-   - **Durable source of truth (MongoDB):** The `votes` collection has a unique compound index on `{ poll_id: 1, voter_fp: 1 }`. Even if Redis restarts or loses volatile state, MongoDB guarantees at most one vote per voter fingerprint per poll.
-   - Client-side `localStorage` remembers voted polls for UX convenience, while the server enforces the rule.
+2. **Two-Layer Double-Vote Prevention:**
+   - **Fast path (Redis):** `SETNX poll:{id}:voter:{sha256(pollID|IP|UserAgent)} 1` with TTL rejects repeat voters in O(1) before hitting MongoDB. If a transient MongoDB write failure occurs, the Redis lock is rolled back via `DEL`.
+   - **Durable source of truth (MongoDB):** The `votes` collection enforces a unique compound index on `{ poll_id: 1, voter_fp: 1 }`. Client-side `localStorage` remembers voted polls for UX convenience only.
 
-3. **How Redis and MongoDB Stay Consistent:**
-   - MongoDB is the persistent source of truth.
-   - On backend startup (`RebuildRedisFromMongo`), the server aggregates existing vote documents from MongoDB and populates `poll:{id}:counts` Redis hashes, preventing drift after a cold start or Redis restart.
-   - On `GET /polls/:id`, if a Redis hash is empty/missing, it falls back to MongoDB aggregation and warms Redis.
+3. **Redis & MongoDB Consistency:**
+   - MongoDB is the persistent source of truth. On startup, `RebuildRedisFromMongo` aggregates vote documents from MongoDB and populates `poll:{id}:counts` hashes. On cache miss in `GetPollForViewer`, counts are rebuilt from MongoDB and cached in Redis.
 
-4. **Poll Expiry & TTL Index:**
-   - The `polls` collection defines a sparse TTL index on `expires_at` (`expireAfterSeconds: 86400`), so expired polls remain readable with an `"expired"` status for 24 hours (returning `410 Gone` on vote attempts) before MongoDB automatically purges them.
+4. **Poll Expiry & Grace Period:**
+   - `polls.expires_at` uses a sparse MongoDB TTL index with `expireAfterSeconds: 86400`, while `GetPollForViewer` and `CastVote` evaluate expiry immediately against `time.Now()`. Expired polls render the `"expired"` state and reject new votes (`410 Gone`) for 24 hours before MongoDB automatically removes them.
 
-5. **Security & Privacy Enforcement:**
-   - Passwords hashed with `bcrypt`.
-   - JWT signed with `HS256` and sent via both `httpOnly` cookie (`SameSite=None; Secure` in production) and Bearer token.
-   - Strict server-side validation (trimmed strings, 2–10 unique options, max lengths, ObjectID verification).
-   - Server-side `hide_results` enforcement across `GET /polls/:id`, `GET /polls/:id/export`, and WebSocket fanout so unvoted viewers cannot inspect hidden counts before voting.
-   - WebSocket `CheckOrigin` validates against `CORS_ORIGINS` (allowing empty `Origin` only for non-browser CLI/load-test clients), and presence uses Redis ZSET heartbeats (`75s` TTL) so crashed instances self-heal.
-   - 1 MB request body limit, security headers (`X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`), configurable `TRUSTED_PROXIES`, and Redis IP rate limiting on votes.
+5. **Crash-Safe Presence & Server-Enforced Privacy:**
+   - Viewers are tracked in a Redis ZSET (`poll:{id}:presence`) keyed by connection ID and refreshed every 30s on the WebSocket ping loop (`75s` stale expiry), avoiding negative or permanently stuck counts if a server crashes.
+   - `hide_results` is enforced server-side across REST (`GET /polls/:id`), CSV export (`403`), and WebSocket broadcasts (per-client redaction for unvoted viewers).
 
 ---
 
 ## Running Locally
 
-### Option 1: Docker Compose (Recommended)
+### Option 1: Docker Compose
 
 ```bash
 docker compose up --build
@@ -182,10 +228,10 @@ docker compose up --build
 | `JWT_EXPIRY_HOURS` | Token lifetime in hours | `24` |
 | `MONGO_URI` | MongoDB connection string | `mongodb+srv://...` |
 | `MONGO_DB` | Database name | `livepoll` |
-| `REDIS_ADDR` | Redis `host:port` or `rediss://` URL (Upstash) | `rediss://default:...@...upstash.io:6379` |
+| `REDIS_ADDR` | Redis `host:port` or `redis://` / `rediss://` URL | `rediss://default:...@...upstash.io:6379` |
 | `REDIS_PASSWORD` | Redis password (optional if embedded in URL) | `""` |
 | `REDIS_DB` | Redis DB index | `0` |
-| `CORS_ORIGINS` | Comma-separated allowed frontend origins | `https://livepoll.vercel.app` |
+| `CORS_ORIGINS` | Comma-separated allowed frontend origins | `https://livepoll-chi.vercel.app` |
 | `TRUSTED_PROXIES` | Trusted proxy IPs/CIDRs (`*` on Render/Railway) | `127.0.0.1,::1` |
 | `RATE_LIMIT_VOTES_PER_MINUTE` | Max vote requests per IP per minute | `10` |
 
@@ -193,8 +239,8 @@ docker compose up --build
 
 | Variable | Description | Example |
 |---|---|---|
-| `VITE_API_URL` | Backend REST API base URL | `https://livepoll-backend.onrender.com/api/v1` |
-| `VITE_WS_URL` | Backend WebSocket base URL | `wss://livepoll-backend.onrender.com` |
+| `VITE_API_URL` | Backend REST API base URL | `https://livepoll-backend-an5z.onrender.com/api/v1` |
+| `VITE_WS_URL` | Backend WebSocket base URL | `wss://livepoll-backend-an5z.onrender.com` |
 
 ---
 
@@ -207,16 +253,21 @@ cd backend
 go test -v ./...
 ```
 
-Covers:
-- `internal/validation/validation_test.go`: Question length, option count (2–10), blank/duplicate options, single vs multiple choice, invalid option IDs, past expiry.
-- `internal/services/vote_test.go`: Vote casting + Pub/Sub emission, Redis duplicate rejection, closed/expired poll rejection, rate limiting, deterministic fingerprinting.
+- `internal/validation/validation_test.go` (9 tests): question trimming/length, 2–10 non-empty unique options, single vs. multiple choice, invalid option IDs, past expiry.
+- `internal/services/vote_test.go` (10 tests): vote casting + Pub/Sub emission, Redis rollback on transient DB error, duplicate rejection, closed/expired poll rejection, rate limiting, deterministic fingerprinting, count aggregation.
+
+### Frontend Production Build
+
+```bash
+cd frontend
+npm run build
+```
 
 ### Realtime & Concurrency Load Test (`load-test.js`)
 
 Uses [k6](https://k6.io/) to open 50 concurrent WebSocket watchers while ramping up to 100 concurrent voters:
 
 ```bash
-# 1. Create a poll via the UI or API and copy its ID
 k6 run -e BASE_URL=http://localhost:8080 -e WS_URL=ws://localhost:8080 -e POLL_ID=<YOUR_POLL_ID> load-test.js
 ```
 
@@ -224,41 +275,16 @@ k6 run -e BASE_URL=http://localhost:8080 -e WS_URL=ws://localhost:8080 -e POLL_I
 
 ## Step-by-Step Live Deployment Guide
 
-### 1. Provision MongoDB Atlas (Free M0)
-1. Create a free cluster on [MongoDB Atlas](https://www.mongodb.com/atlas).
-2. Create a database user and allow network access (`0.0.0.0/0` for Render/Railway dynamic IPs).
-3. Copy the connection string (`mongodb+srv://user:pass@cluster.mongodb.net/?retryWrites=true&w=majority`).
-
-### 2. Provision Upstash Redis (Free Tier)
-1. Create a Redis database on [Upstash](https://upstash.com/).
-2. Copy the **TLS Redis URL** (`rediss://default:<password>@<endpoint>.upstash.io:6379`).
-3. Set this directly as `REDIS_ADDR` (the backend natively parses `rediss://` URLs with TLS).
-
-### 3. Deploy Backend to Render (or Railway / Fly.io)
-*(Render natively supports WebSockets on `wss://` over HTTPS.)*
-1. Push this repository to GitHub.
-2. In Render, click **New > Blueprint** (uses `render.yaml`) or **New > Web Service** pointing to `./backend/Dockerfile`.
-3. Set environment variables:
-   - `ENV=production`
-   - `JWT_SECRET=<strong-random-32+-char-string>`
-   - `MONGO_URI=<your-atlas-uri>`
-   - `MONGO_DB=livepoll`
-   - `REDIS_ADDR=<your-upstash-rediss-url>`
-   - `CORS_ORIGINS=https://<your-vercel-domain>.vercel.app`
-4. Deploy and verify `GET https://<your-backend>.onrender.com/health` returns `{"status":"ok",...}`.
-
-### 4. Deploy Frontend to Vercel (or Netlify)
-1. Import the repo in [Vercel](https://vercel.com/) with **Root Directory** set to `frontend`.
-2. Framework preset: **Vite** (`npm run build`, output `dist`). `frontend/vercel.json` handles SPA routing.
-3. Add environment variables:
-   - `VITE_API_URL=https://<your-backend>.onrender.com/api/v1`
-   - `VITE_WS_URL=wss://<your-backend>.onrender.com`
-4. Deploy, then update `CORS_ORIGINS` on Render if your Vercel URL changed.
+1. **MongoDB Atlas (Free M0):** Create a cluster, create a DB user, allow `0.0.0.0/0` in **Network Access**, and copy the `mongodb+srv://...` URI.
+2. **Upstash Redis (Free Tier):** Create a Redis database and copy its TLS URL (`rediss://...`) for `REDIS_ADDR`.
+3. **Render (Backend):** Deploy `backend/Dockerfile` (or via `render.yaml`), set `ENV=production`, `TRUSTED_PROXIES=*`, `MONGO_URI`, `MONGO_DB`, `REDIS_ADDR`, `JWT_SECRET`, and `CORS_ORIGINS`, and set **Health Check Path** to `/health`.
+4. **Vercel (Frontend):** Import the repo with **Root Directory** `frontend` (`frontend/vercel.json` handles SPA rewrites), set `VITE_API_URL` and `VITE_WS_URL` to your Render `https://` / `wss://` URLs, deploy, and ensure `CORS_ORIGINS` on Render matches your Vercel domain.
 
 ---
 
 ## Known Limitations
 
-1. **Voter Deduplication Behind Shared NAT/Corporate Proxies:** Because anonymous audience voting does not require login, voter fingerprinting hashes `pollID + IP + User-Agent`. Multiple users on the exact same office Wi-Fi using identical browser versions may share a fingerprint and be blocked after the first vote.
-2. **Free-Tier Cold Starts (Render):** On Render's free plan, the Go server spins down after 15 minutes of inactivity; the first request takes ~30–50s to wake up and run `RebuildRedisFromMongo`.
-3. **Presence Heartbeat Lag on Hard Crashes:** If a backend instance is killed abruptly (`SIGKILL`), its disconnected sockets drop out of the `poll:{id}:presence` ZSET within 75 seconds rather than instantaneously.
+1. **Voter Deduplication Behind Shared NAT/Corporate Proxies:** Because audience voting requires no login, voter fingerprinting hashes `pollID + IP + User-Agent`. Multiple users on the same shared Wi-Fi using identical browser User-Agents share a fingerprint and will be blocked after the first vote.
+2. **Free-Tier Cold Starts (Render):** On Render's free plan, the backend spins down after 15 minutes of inactivity; the first request takes ~30–50s to wake up and run `RebuildRedisFromMongo`.
+3. **Presence Heartbeat Lag on Hard Crashes:** If a backend container is killed abruptly (`SIGKILL`), its sockets age out of the `poll:{id}:presence` ZSET within 75 seconds rather than immediately.
+4. **Single-Origin Load-Test Behavior:** Running `load-test.js` from a single IP triggers duplicate-vote (`409`) and IP rate-limit (`429`) protections after the first vote unless tested across distributed client IPs or with a higher dev rate limit.
