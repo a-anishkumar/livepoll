@@ -1,0 +1,31 @@
+services:
+  - type: web
+    name: livepoll-backend
+    runtime: docker
+    dockerfilePath: ./backend/Dockerfile
+    dockerContext: ./backend
+    healthCheckPath: /health
+    plan: free
+    envVars:
+      - key: PORT
+        value: "8080"
+      - key: ENV
+        value: production
+      - key: JWT_SECRET
+        generateValue: true
+      - key: JWT_EXPIRY_HOURS
+        value: "24"
+      - key: MONGO_URI
+        sync: false
+      - key: MONGO_DB
+        value: livepoll
+      - key: REDIS_ADDR
+        sync: false
+      - key: REDIS_PASSWORD
+        value: ""
+      - key: CORS_ORIGINS
+        sync: false
+      - key: TRUSTED_PROXIES
+        value: "*"
+      - key: RATE_LIMIT_VOTES_PER_MINUTE
+        value: "10"

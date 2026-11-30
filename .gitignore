@@ -1,0 +1,14 @@
+# Env files
+.env
+.env.local
+backend/.env
+frontend/.env.local
+
+# Dependencies & builds
+node_modules/
+frontend/dist/
+backend/server
+backend/server.exe
+
+# Logs & local data
+*.log
