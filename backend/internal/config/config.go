@@ -69,7 +69,7 @@ func Load() (*Config, error) {
 
 	originsRaw := getEnv("CORS_ORIGINS", "http://localhost:5173")
 	for _, o := range strings.Split(originsRaw, ",") {
-		o = strings.TrimSpace(o)
+		o = strings.TrimRight(strings.TrimSpace(o), "/")
 		if o != "" {
 			cfg.CORSOrigins = append(cfg.CORSOrigins, o)
 		}

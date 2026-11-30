@@ -4,9 +4,9 @@ A production-quality full-stack live polling application built with **React (Vit
 
 ## Live Deployment
 
-- **Frontend (Vercel / Netlify):** `https://your-livepoll-frontend.vercel.app` *(replace after deploying)*
-- **Backend API & WebSocket (Render / Railway / Fly.io):** `https://your-livepoll-backend.onrender.com` *(replace after deploying)*
-- **Health Check:** `https://your-livepoll-backend.onrender.com/health`
+- **Frontend (Vercel):** https://livepoll-chi.vercel.app
+- **Backend API & WebSocket (Render):** https://livepoll-backend-an5z.onrender.com
+- **Health Check:** https://livepoll-backend-an5z.onrender.com/health
 
 ---
 
