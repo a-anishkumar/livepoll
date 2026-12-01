@@ -35,6 +35,21 @@ export function PollPage() {
   const [selectedOptions, setSelectedOptions] = useState(() => new Set())
   const [hasVoted, setHasVoted] = useState(false)
   const [submitting, setSubmitting] = useState(false)
+  const [, setTick] = useState(0)
+
+  // Keep expiry countdown fresh and transition active polls to expired in real time
+  useEffect(() => {
+    if (!poll?.expires_at || poll.status !== 'active') return
+    const checkExpiry = () => {
+      if (Date.now() >= new Date(poll.expires_at).getTime()) {
+        setPoll((prev) => (prev ? { ...prev, status: 'expired' } : prev))
+      } else {
+        setTick((t) => t + 1)
+      }
+    }
+    const timer = setInterval(checkExpiry, 15_000)
+    return () => clearInterval(timer)
+  }, [poll?.expires_at, poll?.status])
 
   const fetchPoll = useCallback(() => {
     if (!id) return

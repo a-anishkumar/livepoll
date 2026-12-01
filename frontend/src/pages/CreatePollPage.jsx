@@ -41,7 +41,7 @@ export function CreatePollPage() {
     try {
       const poll = await createPoll({
         question: question.trim(),
-        options: options.map((o) => o.trim()).filter(Boolean),
+        options: options.map((o) => o.trim()),
         type: pollType,
         hide_results: hideResults,
         expires_at: expiresAt ? new Date(expiresAt).toISOString() : undefined,

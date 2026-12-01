@@ -293,9 +293,11 @@ func (h *PollHandler) ExportCSV(c *gin.Context) {
 		return
 	}
 
-	total := int64(0)
-	for _, count := range poll.Counts {
-		total += count
+	total := poll.TotalVotes
+	if total == 0 {
+		for _, count := range poll.Counts {
+			total += count
+		}
 	}
 
 	var sb strings.Builder
@@ -339,7 +341,11 @@ func respondError(c *gin.Context, err error) {
 }
 
 func csvEscape(s string) string {
-	if strings.ContainsAny(s, `",`) {
+	// Guard against CSV formula injection in spreadsheet tools
+	if len(s) > 0 && strings.ContainsRune("=+-@\t\r", rune(s[0])) {
+		s = "'" + s
+	}
+	if strings.ContainsAny(s, "\",\r\n") {
 		return `"` + strings.ReplaceAll(s, `"`, `""`) + `"`
 	}
 	return s

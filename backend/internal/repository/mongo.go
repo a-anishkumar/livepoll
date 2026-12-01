@@ -3,6 +3,7 @@ package repository
 import (
 	"context"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/livepoll/backend/internal/models"
@@ -89,6 +90,9 @@ func (r *MongoRepo) CreateUser(ctx context.Context, u *models.User) error {
 	u.UpdatedAt = time.Now()
 	_, err := r.db.Collection("users").InsertOne(ctx, u)
 	if mongo.IsDuplicateKeyError(err) {
+		if strings.Contains(err.Error(), "username") {
+			return ErrDuplicateUsername
+		}
 		return ErrDuplicateEmail
 	}
 	return err
@@ -235,7 +239,8 @@ func (r *MongoRepo) GetTotalVotesForPoll(ctx context.Context, pollID primitive.O
 
 // Sentinel errors
 var (
-	ErrNotFound       = fmt.Errorf("not found")
-	ErrDuplicateEmail = fmt.Errorf("email already registered")
-	ErrAlreadyVoted   = fmt.Errorf("already voted")
+	ErrNotFound          = fmt.Errorf("not found")
+	ErrDuplicateEmail    = fmt.Errorf("email already registered")
+	ErrDuplicateUsername = fmt.Errorf("username already taken")
+	ErrAlreadyVoted      = fmt.Errorf("already voted")
 )
