@@ -76,9 +76,6 @@ func (s *AuthService) Signup(ctx context.Context, req SignupRequest) (*models.Us
 		if err == repository.ErrDuplicateEmail {
 			return nil, SignupError{"email": "email already registered"}
 		}
-		if err == repository.ErrDuplicateUsername {
-			return nil, SignupError{"username": "username already taken"}
-		}
 		return nil, err
 	}
 	return user, nil
@@ -251,15 +248,10 @@ func (s *PollService) GetPollForViewer(ctx context.Context, pollID, callerID, ip
 
 	counts, err := s.redis.GetCounts(ctx, pollID)
 	if err != nil || len(counts) == 0 {
-		// Cold path: rebuild from Mongo and pre-seed zero counts for options
+		// Cold path: rebuild from Mongo
 		counts, err = s.mongo.GetVoteCountsForPoll(ctx, oid)
 		if err != nil {
 			counts = make(map[string]int64)
-		}
-		for _, o := range poll.Options {
-			if _, exists := counts[o.ID]; !exists {
-				counts[o.ID] = 0
-			}
 		}
 		if len(counts) > 0 {
 			_ = s.redis.SetCounts(ctx, pollID, counts)
@@ -286,10 +278,6 @@ func (s *PollService) GetMyPolls(ctx context.Context, creatorID string) ([]*mode
 	}
 	result := make([]*models.PollWithCounts, 0, len(polls))
 	for _, p := range polls {
-		if p.ExpiresAt != nil && p.ExpiresAt.Before(time.Now()) && p.Status == models.PollStatusActive {
-			p.Status = models.PollStatusExpired
-			_ = s.mongo.UpdatePollStatus(ctx, p.ID, models.PollStatusExpired)
-		}
 		counts, _ := s.redis.GetCounts(ctx, p.ID.Hex())
 		if len(counts) == 0 {
 			counts, _ = s.mongo.GetVoteCountsForPoll(ctx, p.ID)
@@ -313,12 +301,6 @@ func (s *PollService) ClosePoll(ctx context.Context, pollID, callerID string) er
 	}
 	if poll.CreatorID.Hex() != callerID {
 		return errForbidden
-	}
-	if poll.Status == models.PollStatusExpired {
-		return errPollExpired
-	}
-	if poll.Status == models.PollStatusClosed {
-		return nil
 	}
 	if err := s.mongo.UpdatePollStatus(ctx, oid, models.PollStatusClosed); err != nil {
 		return err

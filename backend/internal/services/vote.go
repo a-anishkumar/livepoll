@@ -212,11 +212,6 @@ func RebuildRedisFromMongo(ctx context.Context, mongo *repository.MongoRepo, red
 			slog.Warn("cold start: get counts", "poll", p.ID.Hex(), "err", err)
 			continue
 		}
-		for _, o := range p.Options {
-			if _, exists := counts[o.ID]; !exists {
-				counts[o.ID] = 0
-			}
-		}
 		if err = redis.SetCounts(ctx, p.ID.Hex(), counts); err != nil {
 			slog.Warn("cold start: set redis counts", "poll", p.ID.Hex(), "err", err)
 		}

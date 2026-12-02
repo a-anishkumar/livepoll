@@ -8,13 +8,9 @@ export function AuthProvider({ children }) {
   const [token, setToken] = useState(() => localStorage.getItem('livepoll_token'))
   const [loading, setLoading] = useState(true)
 
-  // On mount, verify stored token if user is not yet loaded
+  // On mount, verify token and load user
   useEffect(() => {
     if (!token) {
-      setLoading(false)
-      return
-    }
-    if (user) {
       setLoading(false)
       return
     }
@@ -25,7 +21,7 @@ export function AuthProvider({ children }) {
         setToken(null)
       })
       .finally(() => setLoading(false))
-  }, [token, user])
+  }, [token])
 
   const login = useCallback(async (email, password) => {
     const { token: t, user: u } = await apiLogin(email, password)
